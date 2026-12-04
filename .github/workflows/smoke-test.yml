@@ -1,0 +1,52 @@
+name: smoke-test
+
+# Boots the Express API against a fresh SQLite database (migrated and seeded
+# with the demo data) and calls the routes the React app uses. This is one of
+# the two checks Dependabot auto-merge waits on; the other is the Vercel
+# preview build, which also builds the React frontend. Runs on every pull
+# request, on pushes to main, on ci/ branches, and by hand from the Actions tab.
+#
+# Production runs on Postgres; this uses the development SQLite setup, so it
+# proves the app and its dependencies work, not the Postgres driver.
+
+on:
+  pull_request:
+  push:
+    branches: [main, "ci/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Throwaway CI values only; no real secrets are needed or used.
+      NODE_ENV: development
+      DB_FILE: db/smoke.db
+      JWT_SECRET: ci-smoke-test
+      JWT_EXPIRES_IN: "3600"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Migrate and seed the database
+        run: |
+          npx sequelize db:migrate
+          npx sequelize db:seed:all
+
+      - name: Smoke test the API
+        run: node ../.github/scripts/smoke-test.js

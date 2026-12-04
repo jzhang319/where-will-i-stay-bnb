@@ -1,0 +1,86 @@
+name: dependabot-auto-merge
+
+# Turns on GitHub auto-merge (squash) for Dependabot SECURITY pull requests
+# that are not major version bumps. GitHub then merges only after every
+# required check in the main-branch ruleset passes: the Vercel preview build
+# ("Vercel") and the API smoke test ("smoke-test"). A merge to main deploys to
+# production on Vercel. Everything else (version updates, major bumps, failing
+# builds, anything not opened by Dependabot) still waits for a human.
+#
+# This workflow does nothing until the repo has "Allow auto-merge" turned on
+# and a ruleset on main that requires both checks; see the guard step below.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.repository == 'jzhang319/where-will-i-stay-bnb' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]'
+    steps:
+      - name: Read Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide whether this PR qualifies
+        id: decide
+        env:
+          GROUP: ${{ steps.meta.outputs.dependency-group }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPS: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          echo "group=$GROUP update-type=$UPDATE_TYPE deps=$DEPS"
+          # dependabot.yml puts every security update in the "security" group.
+          if [ "$GROUP" != "security" ]; then
+            echo "Not a security update; leaving it for review." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "eligible=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # update-type is the largest bump in the PR. Majors (e.g. tar 6 -> 7)
+          # and unknown types wait for review.
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch|version-update:semver-minor)
+              echo "eligible=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "Security update with a '$UPDATE_TYPE' bump; leaving it for review." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "eligible=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Make sure main requires the checks auto-merge waits on
+        if: steps.decide.outputs.eligible == 'true'
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Without required checks, "auto-merge" would merge straight away.
+          required=$(gh api "repos/$REPO/rules/branches/main" \
+            --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | join(",")')
+          echo "Required checks on main: ${required:-none}"
+          for check in Vercel smoke-test; do
+            case ",$required," in
+              *",$check,"*) ;;
+              *) echo "main does not require '$check' yet; not enabling auto-merge." | tee -a "$GITHUB_STEP_SUMMARY"
+                 echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            esac
+          done
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge (squash)
+        if: steps.decide.outputs.eligible == 'true' && steps.guard.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr merge --auto --squash "$PR_URL"
+          echo "Auto-merge on: GitHub squash-merges once Vercel and smoke-test pass." >> "$GITHUB_STEP_SUMMARY"
