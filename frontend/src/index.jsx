@@ -11,7 +11,7 @@ import * as sessionActions from "./store/session";
 
 const store = configureStore();
 
-if (process.env.NODE_ENV !== "production") {
+if (import.meta.env.DEV) {
   restoreCSRF();
   window.csrfFetch = csrfFetch;
   window.store = store;

@@ -17,10 +17,11 @@ const rootReducer = combineReducers({
 
 let enhancer;
 
-if (process.env.NODE_ENV === "production") {
+if (import.meta.env.PROD) {
   enhancer = applyMiddleware(thunk);
 } else {
-  const logger = require("redux-logger").default;
+  // Dev only: loaded lazily so redux-logger stays out of the production bundle.
+  const { default: logger } = await import("redux-logger");
   const composeEnhancers =
     window.__REDUX_DEVTOOLS_EXTENSION_COMPOSE__ || compose;
   enhancer = composeEnhancers(applyMiddleware(thunk, logger));

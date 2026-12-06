@@ -17,7 +17,7 @@ where-will-i-stay-bnb is a clone of the airbnb website. It has similar functiona
 | \*react-dom        | \*cors                 |
 | \*react-redux      | \*csurf                |
 | \*react-router-dom | \*dotenv               |
-| \*react-scripts    | \*express              |
+| \*vite             | \*express              |
 | \*redux            | \*express-async-errors |
 | \*redux-thunk      | \*express-validator    |
 |                    | \*helmet               |
